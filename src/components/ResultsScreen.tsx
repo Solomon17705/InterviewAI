@@ -5,6 +5,7 @@ import {
   Check,
   Download,
   Loader2,
+  Lightbulb,
   MessageSquare,
   Mic,
   RotateCcw,
@@ -12,15 +13,17 @@ import {
   ThumbsDown,
   ThumbsUp,
   TrendingUp,
+  Video,
 } from 'lucide-react';
 import { scorecardToText } from '@/services/llm/interviewService';
 import { metricsToText } from '@/services/speech/metrics';
-import type { InterviewSetup, Scorecard, SpeechMetrics } from '@/types';
+import type { BodyLanguageMetrics, InterviewSetup, Scorecard, SpeechMetrics } from '@/types';
 
 interface ResultsScreenProps {
   scorecard: Scorecard;
   setup: InterviewSetup;
   metrics: SpeechMetrics;
+  bodyLanguage: BodyLanguageMetrics | null;
   onRetry: () => void;
   onHome: () => void;
 }
@@ -32,6 +35,32 @@ function downloadPdf(html: string, title: string) {
   win.document.close();
   win.focus();
   win.print();
+}
+
+function EyeContactChart({ timeline }: { timeline: number[] }) {
+  if (timeline.length === 0) return null;
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+        Eye contact over the interview
+      </p>
+      <div className="flex h-24 items-end gap-1 rounded-xl bg-slate-50 p-2 dark:bg-slate-800/50">
+        {timeline.map((v, i) => (
+          <div key={i} className="flex flex-1 flex-col justify-end" style={{ height: '100%' }}>
+            <div
+              className={`w-full rounded-t ${v < 0 ? 'bg-slate-300 dark:bg-slate-600' : v >= 55 ? 'bg-accent-500' : v >= 30 ? 'bg-primary-500' : 'bg-red-400'}`}
+              style={{ height: `${v < 0 ? 15 : Math.max(v, 4)}%` }}
+              title={v < 0 ? 'Not visible' : `${v}% eye contact`}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[10px] text-slate-400">
+        <span>start</span>
+        <span>end</span>
+      </div>
+    </div>
+  );
 }
 
 function ScoreRing({ score }: { score: number }) {
@@ -82,7 +111,7 @@ function ProgressBar({ label, score }: { label: string; score: number }) {
   );
 }
 
-export default function ResultsScreen({ scorecard, setup, metrics, onRetry, onHome }: ResultsScreenProps) {
+export default function ResultsScreen({ scorecard, setup, metrics, bodyLanguage, onRetry, onHome }: ResultsScreenProps) {
   const [downloading, setDownloading] = useState(false);
 
   const downloadReport = () => {
@@ -273,6 +302,67 @@ export default function ResultsScreen({ scorecard, setup, metrics, onRetry, onHo
           )}
         </div>
       </div>
+
+      {bodyLanguage && bodyLanguage.enabled && (
+        <div className="card mt-6 animate-fade-up p-5 sm:p-6" style={{ animationDelay: '230ms' }}>
+          <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+            <Video className="h-5 w-5 text-primary-600 dark:text-primary-400" /> Body language
+          </h2>
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div className="rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
+              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{bodyLanguage.eyeContactPercent}%</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">eye contact</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
+              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{bodyLanguage.postureScore}</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">posture score</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
+              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{bodyLanguage.expressiveness}</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">expressiveness</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
+              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{bodyLanguage.nervousSignals.blinkRatePerMin}</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">blinks / min</p>
+            </div>
+          </div>
+
+          <div className="mt-5">
+            <EyeContactChart timeline={bodyLanguage.eyeContactTimeline} />
+          </div>
+
+          <div className="mt-4 grid gap-3 text-xs text-slate-600 dark:text-slate-300 sm:grid-cols-3">
+            <p className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+              Fidgeting: about {bodyLanguage.nervousSignals.fidgetSeconds}s of visible head movement
+            </p>
+            <p className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+              Brow tension: {bodyLanguage.nervousSignals.browTensionPercent}% of frames
+            </p>
+            <p className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+              Nervous signals in {bodyLanguage.nervousSignals.fidgetSeconds > 0 ? 'some' : 'few'} frames
+            </p>
+          </div>
+
+          {bodyLanguage.tips.length > 0 && (
+            <div className="mt-5">
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Coaching tips</h3>
+              <ul className="mt-2 space-y-2">
+                {bodyLanguage.tips.map((tip, i) => (
+                  <li key={i} className="flex gap-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-accent-600 dark:text-accent-400" />
+                    {tip}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <p className="mt-4 text-[11px] leading-relaxed text-slate-400">
+            Disclaimer: these are heuristic estimates from your camera and are not a definitive
+            judgment of you or your abilities.
+          </p>
+        </div>
+      )}
 
       <div className="card mt-6 animate-fade-up p-5 sm:p-6" style={{ animationDelay: '260ms' }}>
         <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">

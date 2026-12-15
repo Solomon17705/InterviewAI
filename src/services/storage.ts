@@ -6,7 +6,10 @@ export interface StoredSettings {
   config: LlmConfig;
   theme: 'light' | 'dark';
   voice: VoiceSettings;
+  cameraAnalysis: boolean;
 }
+
+export const DEFAULT_CAMERA_ANALYSIS = false;
 
 export const DEFAULT_VOICE: VoiceSettings = {
   mode: 'text',

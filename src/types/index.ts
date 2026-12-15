@@ -76,6 +76,20 @@ export interface SpeechMetrics {
   pauseSeconds: number;
 }
 
+export interface BodyLanguageMetrics {
+  enabled: boolean;
+  eyeContactPercent: number;
+  postureScore: number;
+  expressiveness: number;
+  nervousSignals: {
+    fidgetSeconds: number;
+    blinkRatePerMin: number;
+    browTensionPercent: number;
+  };
+  eyeContactTimeline: number[];
+  tips: string[];
+}
+
 export interface QuestionFeedback {
   question: string;
   answer: string;

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Eye,
   Gauge,
   Loader2,
   Mic,
@@ -9,13 +10,17 @@ import {
   Square,
   Timer,
   UserRound,
+  Video,
+  VideoOff,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import InterviewerAvatar from '@/components/InterviewerAvatar';
+import { useCameraAnalysis } from '@/hooks/useCameraAnalysis';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
+import type { FrameSignals } from '@/services/bodylang/signals';
 import type {
   ChatTurn,
   InterviewSetup,
@@ -30,6 +35,9 @@ interface InterviewRoomProps {
   isThinking: boolean;
   voice: VoiceSettings;
   onVoiceChange: (voice: VoiceSettings) => void;
+  cameraAnalysis: boolean;
+  onCameraAnalysisChange: (enabled: boolean) => void;
+  onRegisterCollector: (collect: (() => FrameSignals[]) | null) => void;
   onAnswer: (text: string, spokenSeconds: number) => void;
   onEnd: () => void;
   onRetry: () => void;
@@ -50,6 +58,9 @@ export default function InterviewRoom({
   isThinking,
   voice,
   onVoiceChange,
+  cameraAnalysis,
+  onCameraAnalysisChange,
+  onRegisterCollector,
   onAnswer,
   onEnd,
   onRetry,
@@ -58,7 +69,11 @@ export default function InterviewRoom({
   const [elapsed, setElapsed] = useState(0);
   const [audioLevel, setAudioLevel] = useState(0);
   const [showVoiceSettings, setShowVoiceSettings] = useState(false);
+  const [selfView, setSelfView] = useState(true);
+  const [cameraPrompt, setCameraPrompt] = useState(false);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
+
+  const camera = useCameraAnalysis();
 
   const mode: VoiceMode = voice.mode;
 
@@ -79,6 +94,27 @@ export default function InterviewRoom({
   const spokenSecondsRef = useRef(0);
   const lastInterviewerIdRef = useRef<string | null>(null);
   const micArmedRef = useRef(false);
+
+  const enableCamera = () => {
+    setCameraPrompt(false);
+    onCameraAnalysisChange(true);
+    void camera.start();
+  };
+
+  const disableCamera = () => {
+    setCameraPrompt(false);
+    onCameraAnalysisChange(false);
+    camera.stop();
+  };
+
+  // Stop the camera when leaving the room (unmount).
+  useEffect(() => () => camera.stop(), [camera]);
+
+  // Expose the signal collector to App for final scoring.
+  useEffect(() => {
+    onRegisterCollector(camera.collect);
+    return () => onRegisterCollector(null);
+  }, [camera.collect, onRegisterCollector]);
 
   // Toggle recognition with the mic button; never listen while TTS is active.
   useEffect(() => {
@@ -207,7 +243,48 @@ export default function InterviewRoom({
           >
             End interview
           </button>
+          {!cameraAnalysis && (
+            <button
+              onClick={() => setCameraPrompt(true)}
+              className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/80 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm backdrop-blur transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Video className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Enable body language analysis</span>
+            </button>
+          )}
         </div>
+
+        {cameraAnalysis && (
+          <div className="relative z-10 absolute right-3 top-3 flex flex-col items-end gap-2">
+            <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300">
+              <Eye className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" />
+              <span>{camera.phase === 'running' ? `${camera.liveEyeContact}% eye contact` : 'Starting camera…'}</span>
+              <button
+                onClick={() => setSelfView((v) => !v)}
+                className="rounded-md p-0.5 text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-300"
+                aria-label={selfView ? 'Hide self view' : 'Show self view'}
+              >
+                {selfView ? <VideoOff className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                onClick={disableCamera}
+                className="rounded-md p-0.5 text-slate-400 transition hover:text-red-500"
+                aria-label="Turn off camera analysis"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <video
+              ref={camera.videoRef as React.RefObject<HTMLVideoElement>}
+              className={`h-24 w-32 rounded-lg border border-slate-200 object-cover shadow-md dark:border-slate-700 sm:h-28 sm:w-40 ${
+                selfView && camera.phase === 'running' ? '' : 'hidden'
+              }`}
+              muted
+              playsInline
+              autoPlay
+            />
+          </div>
+        )}
 
         <div className="relative z-10 animate-fade-up">
           <InterviewerAvatar
@@ -339,6 +416,40 @@ export default function InterviewRoom({
               </p>
             )}
           </div>
+        )}
+
+        {cameraPrompt && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={() => setCameraPrompt(false)} />
+            <div className="card relative z-10 w-full max-w-md p-6">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Enable camera analysis?
+              </h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                Your camera feed is used to estimate eye contact, posture, and expressiveness
+                during the interview.
+              </p>
+              <p className="mt-3 flex items-start gap-2 rounded-xl bg-accent-50 p-3 text-xs font-medium leading-relaxed text-accent-800 dark:bg-accent-950/40 dark:text-accent-200">
+                <Video className="mt-0.5 h-4 w-4 shrink-0" />
+                Video is processed locally and never leaves your device. Nothing is recorded or
+                uploaded.
+              </p>
+              <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button onClick={() => setCameraPrompt(false)} className="btn-secondary">
+                  Not now
+                </button>
+                <button onClick={enableCamera} className="btn-primary">
+                  <Video className="h-4 w-4" /> Enable camera
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {camera.phase === 'error' && camera.error && (
+          <p className="relative z-10 mt-3 max-w-md rounded-lg bg-amber-50 px-3 py-2 text-center text-xs font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+            {camera.error}
+          </p>
         )}
 
         {error && (

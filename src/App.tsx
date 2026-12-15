@@ -6,8 +6,11 @@ import SettingsModal, { DEFAULT_CONFIG } from '@/components/SettingsModal';
 import SetupScreen from '@/components/SetupScreen';
 import { getInterviewerReply, getScorecard } from '@/services/llm/interviewService';
 import { computeSpeechMetrics, emptySpeechMetrics, metricsToText } from '@/services/speech/metrics';
-import { DEFAULT_VOICE, loadSettings, saveSettings } from '@/services/storage';
+import { DEFAULT_VOICE, DEFAULT_CAMERA_ANALYSIS, loadSettings, saveSettings } from '@/services/storage';
+import { finalizeBodyLanguage } from '@/services/bodylang/finalize';
+import type { FrameSignals } from '@/services/bodylang/signals';
 import type {
+  BodyLanguageMetrics,
   ChatTurn,
   InterviewSetup,
   InterviewerReply,
@@ -56,6 +59,23 @@ export default function App() {
   });
   const [timeline, setTimeline] = useState<SpeechTimelineEntry[]>([]);
   const [speechMetrics, setSpeechMetrics] = useState<SpeechMetrics>(emptySpeechMetrics());
+  const [cameraAnalysis, setCameraAnalysis] = useState(
+    stored.current.cameraAnalysis ?? DEFAULT_CAMERA_ANALYSIS,
+  );
+  const [bodyLanguage, setBodyLanguage] = useState<BodyLanguageMetrics | null>(null);
+  const cameraSignalsRef = useRef<FrameSignals[]>([]);
+  const collectCameraRef = useRef<(() => FrameSignals[]) | null>(null);
+  const elapsedSecondsRef = useRef(0);
+
+  useEffect(() => {
+    if (screen !== 'interview') return;
+    const t = window.setInterval(() => elapsedSecondsRef.current += 1, 1000);
+    return () => window.clearInterval(t);
+  }, [screen]);
+
+  const registerCameraCollector = useCallback((collect: (() => FrameSignals[]) | null) => {
+    collectCameraRef.current = collect;
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -70,6 +90,11 @@ export default function App() {
   const handleVoiceChange = (next: VoiceSettings) => {
     setVoice(next);
     saveSettings({ voice: next });
+  };
+
+  const handleCameraAnalysisChange = (enabled: boolean) => {
+    setCameraAnalysis(enabled);
+    saveSettings({ cameraAnalysis: enabled });
   };
 
   const requestInterviewerTurn = useCallback(
@@ -121,7 +146,7 @@ export default function App() {
     void requestInterviewerTurn(next, setup, config);
   };
 
-  const endInterview = async () => {
+  const endInterview = async (elapsedSeconds: number) => {
     if (transcript.length === 0) {
       setScreen('setup');
       return;
@@ -129,6 +154,8 @@ export default function App() {
     setScoring(true);
     setError('');
     setSpeechMetrics(computeSpeechMetrics(transcript, timeline, 0));
+    const signals = collectCameraRef.current?.() ?? [];
+    setBodyLanguage(signals.length > 0 ? finalizeBodyLanguage(signals, elapsedSeconds) : null);
     try {
       const result = await getScorecard(setup, transcript, config);
       setScorecard(result);
@@ -151,6 +178,8 @@ export default function App() {
     setError('');
     setTimeline([]);
     setSpeechMetrics(emptySpeechMetrics());
+    setBodyLanguage(null);
+    cameraSignalsRef.current = [];
     setScreen('interview');
     void requestInterviewerTurn([], setup, config);
   };
@@ -162,6 +191,8 @@ export default function App() {
     setError('');
     setTimeline([]);
     setSpeechMetrics(emptySpeechMetrics());
+    setBodyLanguage(null);
+    cameraSignalsRef.current = [];
   };
 
   const hasKey = config.apiKey.trim().length > 0;
@@ -228,8 +259,11 @@ export default function App() {
               isThinking={isThinking}
               voice={voice}
               onVoiceChange={handleVoiceChange}
+              cameraAnalysis={cameraAnalysis}
+              onCameraAnalysisChange={handleCameraAnalysisChange}
+              onRegisterCollector={registerCameraCollector}
               onAnswer={handleAnswer}
-              onEnd={() => void endInterview()}
+              onEnd={() => void endInterview(elapsedSecondsRef.current)}
               onRetry={() => void requestInterviewerTurn(transcript, setup, config)}
             />
             {scoring && (
@@ -248,6 +282,7 @@ export default function App() {
             scorecard={scorecard}
             setup={setup}
             metrics={speechMetrics}
+            bodyLanguage={bodyLanguage}
             onRetry={retryInterview}
             onHome={goHome}
           />
