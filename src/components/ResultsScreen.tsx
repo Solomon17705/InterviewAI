@@ -6,6 +6,7 @@ import {
   Download,
   Loader2,
   MessageSquare,
+  Mic,
   RotateCcw,
   Target,
   ThumbsDown,
@@ -13,11 +14,13 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { scorecardToText } from '@/services/llm/interviewService';
-import type { InterviewSetup, Scorecard } from '@/types';
+import { metricsToText } from '@/services/speech/metrics';
+import type { InterviewSetup, Scorecard, SpeechMetrics } from '@/types';
 
 interface ResultsScreenProps {
   scorecard: Scorecard;
   setup: InterviewSetup;
+  metrics: SpeechMetrics;
   onRetry: () => void;
   onHome: () => void;
 }
@@ -79,12 +82,12 @@ function ProgressBar({ label, score }: { label: string; score: number }) {
   );
 }
 
-export default function ResultsScreen({ scorecard, setup, onRetry, onHome }: ResultsScreenProps) {
+export default function ResultsScreen({ scorecard, setup, metrics, onRetry, onHome }: ResultsScreenProps) {
   const [downloading, setDownloading] = useState(false);
 
   const downloadReport = () => {
     setDownloading(true);
-    const text = scorecardToText(scorecard, setup)
+    const text = `${scorecardToText(scorecard, setup)}\n\n${metricsToText(metrics)}`
       .split('\n')
       .map((l) => `<p style="margin:2px 0">${l.replace(/&/g, '&amp;').replace(/</g, '&lt;') || '&nbsp;'}</p>`)
       .join('');
@@ -131,6 +134,53 @@ export default function ResultsScreen({ scorecard, setup, onRetry, onHome }: Res
           <ProgressBar label="Confidence" score={scorecard.confidence} />
           <ProgressBar label="Relevance to job description" score={scorecard.jdRelevance} />
         </div>
+      </div>
+
+      <div className="card mt-6 animate-fade-up p-5 sm:p-6" style={{ animationDelay: '170ms' }}>
+        <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+          <Mic className="h-5 w-5 text-primary-600 dark:text-primary-400" /> Speech delivery metrics
+        </h2>
+        {metrics.measured ? (
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div className="rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
+              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{metrics.wpm}</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">words / minute</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
+              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{metrics.fillerCount}</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">filler words</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
+              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">{metrics.longPauses}</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">long pauses (3s+)</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
+              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                {Math.floor(metrics.speechSeconds / 60)}:{String(metrics.speechSeconds % 60).padStart(2, '0')}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">speaking time</p>
+            </div>
+            {metrics.fillers.length > 0 && (
+              <div className="col-span-2 sm:col-span-4">
+                <div className="flex flex-wrap gap-1.5">
+                  {metrics.fillers.slice(0, 6).map((f) => (
+                    <span
+                      key={f.word}
+                      className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                    >
+                      “{f.word}” ×{f.count}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+            You answered by text this session — run an interview in voice mode to see pace, filler
+            words, and pause metrics.
+          </p>
+        )}
       </div>
 
       <div className="mt-6 grid animate-fade-up gap-6 md:grid-cols-2" style={{ animationDelay: '140ms' }}>

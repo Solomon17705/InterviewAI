@@ -5,13 +5,17 @@ import ResultsScreen from '@/components/ResultsScreen';
 import SettingsModal, { DEFAULT_CONFIG } from '@/components/SettingsModal';
 import SetupScreen from '@/components/SetupScreen';
 import { getInterviewerReply, getScorecard } from '@/services/llm/interviewService';
-import { loadSettings, saveSettings } from '@/services/storage';
+import { computeSpeechMetrics, emptySpeechMetrics, metricsToText } from '@/services/speech/metrics';
+import { DEFAULT_VOICE, loadSettings, saveSettings } from '@/services/storage';
 import type {
   ChatTurn,
   InterviewSetup,
   InterviewerReply,
   LlmConfig,
   Scorecard,
+  SpeechMetrics,
+  SpeechTimelineEntry,
+  VoiceSettings,
 } from '@/types';
 
 type Screen = 'setup' | 'interview' | 'results';
@@ -46,6 +50,12 @@ export default function App() {
   const [error, setError] = useState('');
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
   const [scoring, setScoring] = useState(false);
+  const [voice, setVoice] = useState<VoiceSettings>({
+    ...DEFAULT_VOICE,
+    ...stored.current.voice,
+  });
+  const [timeline, setTimeline] = useState<SpeechTimelineEntry[]>([]);
+  const [speechMetrics, setSpeechMetrics] = useState<SpeechMetrics>(emptySpeechMetrics());
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -55,6 +65,11 @@ export default function App() {
   const handleSaveConfig = (next: LlmConfig) => {
     setConfig(next);
     saveSettings({ config: next });
+  };
+
+  const handleVoiceChange = (next: VoiceSettings) => {
+    setVoice(next);
+    saveSettings({ voice: next });
   };
 
   const requestInterviewerTurn = useCallback(
@@ -96,10 +111,13 @@ export default function App() {
     void requestInterviewerTurn([], setup, config);
   };
 
-  const handleAnswer = (text: string) => {
+  const handleAnswer = (text: string, spokenSeconds: number) => {
     const turn: ChatTurn = { id: uid(), role: 'candidate', text, at: Date.now() };
     const next = [...transcript, turn];
     setTranscript(next);
+    if (spokenSeconds > 0 || voice.mode === 'voice') {
+      setTimeline((prev) => [...prev, { kind: 'speech', seconds: spokenSeconds, at: Date.now() }]);
+    }
     void requestInterviewerTurn(next, setup, config);
   };
 
@@ -110,6 +128,7 @@ export default function App() {
     }
     setScoring(true);
     setError('');
+    setSpeechMetrics(computeSpeechMetrics(transcript, timeline, 0));
     try {
       const result = await getScorecard(setup, transcript, config);
       setScorecard(result);
@@ -130,6 +149,8 @@ export default function App() {
     setTranscript([]);
     setScorecard(null);
     setError('');
+    setTimeline([]);
+    setSpeechMetrics(emptySpeechMetrics());
     setScreen('interview');
     void requestInterviewerTurn([], setup, config);
   };
@@ -139,6 +160,8 @@ export default function App() {
     setTranscript([]);
     setScorecard(null);
     setError('');
+    setTimeline([]);
+    setSpeechMetrics(emptySpeechMetrics());
   };
 
   const hasKey = config.apiKey.trim().length > 0;
@@ -203,6 +226,8 @@ export default function App() {
               transcript={transcript}
               error={error}
               isThinking={isThinking}
+              voice={voice}
+              onVoiceChange={handleVoiceChange}
               onAnswer={handleAnswer}
               onEnd={() => void endInterview()}
               onRetry={() => void requestInterviewerTurn(transcript, setup, config)}
@@ -222,6 +247,7 @@ export default function App() {
           <ResultsScreen
             scorecard={scorecard}
             setup={setup}
+            metrics={speechMetrics}
             onRetry={retryInterview}
             onHome={goHome}
           />

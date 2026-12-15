@@ -1,11 +1,18 @@
-import type { LlmConfig } from '@/types';
+import type { LlmConfig, VoiceSettings } from '@/types';
 
 const STORAGE_KEY = 'interviewai.settings.v1';
 
 export interface StoredSettings {
   config: LlmConfig;
   theme: 'light' | 'dark';
+  voice: VoiceSettings;
 }
+
+export const DEFAULT_VOICE: VoiceSettings = {
+  mode: 'text',
+  voiceURI: '',
+  rate: 1,
+};
 
 export function loadSettings(): Partial<StoredSettings> {
   try {

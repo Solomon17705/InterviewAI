@@ -51,6 +51,31 @@ export interface ChatTurn {
   at: number;
 }
 
+export type VoiceMode = 'voice' | 'text';
+
+export interface VoiceSettings {
+  mode: VoiceMode;
+  voiceURI: string;
+  rate: number;
+}
+
+export interface SpeechTimelineEntry {
+  kind: 'speech' | 'pause';
+  seconds: number;
+  at: number;
+}
+
+export interface SpeechMetrics {
+  measured: boolean;
+  wordCount: number;
+  speechSeconds: number;
+  wpm: number;
+  fillerCount: number;
+  fillers: { word: string; count: number }[];
+  longPauses: number;
+  pauseSeconds: number;
+}
+
 export interface QuestionFeedback {
   question: string;
   answer: string;
